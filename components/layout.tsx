@@ -48,7 +48,6 @@ export function Layout({ onHome }: { onHome: () => void }) {
   const ready = bands.length === count && bands.every((band) => band !== null);
   const locked = busy || saving;
   const hasPhoto = bands.some((band) => band !== null);
-  const single = count === 2;
   const editing = cropping !== null ? bands[cropping] ?? null : null;
 
   function chooseVariant(next: LayoutVariant) {
@@ -73,14 +72,9 @@ export function Layout({ onHome }: { onHome: () => void }) {
       const photo = await makePhoto(file);
       made.current.add(photo);
       const crop = initialCrop(photo.width, photo.height, ratio);
-      if (single) {
-        // Las variantes de 2 franjas usan una sola foto en todas las franjas.
-        setBands(Array.from({ length: count }, () => ({ photo, crop: { ...crop } })));
-      } else {
-        setBands((prev) =>
-          prev.map((band, i) => (i === index ? { photo, crop: { ...crop } } : band)),
-        );
-      }
+      setBands((prev) =>
+        prev.map((band, i) => (i === index ? { photo, crop: { ...crop } } : band)),
+      );
       setCropping(index);
     } catch {
       setNotice({
@@ -145,12 +139,12 @@ export function Layout({ onHome }: { onHome: () => void }) {
                 onClick={() => chooseVariant(item.id)}
                 disabled={locked || hasPhoto}
                 aria-pressed={active}
-                className={`flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-medium disabled:opacity-60 ${
+                aria-label={item.label}
+                className={`flex items-center justify-center rounded-xl py-2 disabled:opacity-60 ${
                   active ? "bg-zinc-900 text-white" : "text-zinc-600"
                 }`}
               >
                 <VariantIcon variant={item.id} active={active} />
-                {item.label}
               </button>
             );
           })}
@@ -216,10 +210,8 @@ export function Layout({ onHome }: { onHome: () => void }) {
         </div>
 
         <p className="mt-3 max-w-xs text-center text-xs leading-relaxed text-zinc-500">
-          {single
-            ? `Una foto repetida en ${count} franjas, con recorte independiente. Toca una franja para cambiarla.`
-            : "Tres franjas con su propia foto y recorte. Toca una franja para cambiarla."}{" "}
-          Se guardará a {out.width} × {out.height} px.
+          {count === 3 ? "Tres franjas" : "Dos franjas"} con su propia foto y recorte.
+          Toca una franja para cambiarla. Se guardará a {out.width} × {out.height} px.
         </p>
         <p className="mt-1 max-w-xs text-center text-[11px] text-zinc-400">
           {hasPhoto
@@ -231,25 +223,14 @@ export function Layout({ onHome }: { onHome: () => void }) {
       <div className="fixed inset-x-0 bottom-0 border-t border-black/5 bg-white/90 backdrop-blur">
         <div className="mx-auto w-full max-w-md px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
           <div className="flex gap-2">
-            {single ? (
-              <button
-                type="button"
-                onClick={() => pick(0)}
-                disabled={locked}
-                className="flex h-12 flex-1 items-center justify-center rounded-full bg-white text-sm font-semibold text-zinc-900 ring-1 ring-black/10 disabled:opacity-40"
-              >
-                {hasPhoto ? "Cambiar foto" : "Elegir foto"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setBands((prev) => repeatFirstBand(prev))}
-                disabled={!bands[0] || locked}
-                className="flex h-12 flex-1 items-center justify-center rounded-full bg-white text-sm font-semibold text-zinc-900 ring-1 ring-black/10 disabled:opacity-40"
-              >
-                Repetir en las 3
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setBands((prev) => repeatFirstBand(prev))}
+              disabled={!bands[0] || locked}
+              className="flex h-12 flex-1 items-center justify-center rounded-full bg-white text-sm font-semibold text-zinc-900 ring-1 ring-black/10 disabled:opacity-40"
+            >
+              Repetir en las {count}
+            </button>
             <button
               type="button"
               onClick={save}

@@ -243,8 +243,8 @@ Flujo aparte del carrusel y de Stretch, elegido en la pantalla inicial.
 
 - Primero se elige el formato del lienzo, solo **9:16** o **4:5**; queda bloqueado como en Slides.
 - Después se elige la composición: **3 horizontales** (por defecto), **2 horizontales** o **2 verticales**. La composición se bloquea al elegir la primera foto.
-- En **3 horizontales**, cada franja ocupa un tercio del alto y tiene su propia foto y recorte. Tocar una franja permite elegir o cambiar su foto; **Repetir en las 3** copia la foto y el recorte de la primera franja a las otras dos.
-- En **2 horizontales** y **2 verticales** se elige **una sola foto** que se replica en las dos franjas. Tocar una franja o el botón de la barra inferior cambia esa foto para ambas; el botón **Ajustar** de cada franja mantiene un recorte independiente. Cada franja mide **1080 × 960** o **540 × 1920** en 9:16, y **1080 × 675** o **540 × 1350** en 4:5.
+- En las tres composiciones cada franja tiene su propia foto y recorte. Tocar una franja permite elegir o cambiar su foto; **Repetir en las 3** o **Repetir en las 2** copia la foto y el recorte de la primera franja a las demás.
+- Cada franja mide un tercio del alto en **3 horizontales** (1080 × 640 en 9:16, 1080 × 450 en 4:5), media altura en **2 horizontales** (1080 × 960 o 1080 × 675) o media anchura en **2 verticales** (540 × 1920 o 540 × 1350).
 - Todas las variantes reutilizan el editor de recorte del flujo Slides (arrastre, pellizco y slider de zoom) sin la línea de división en mitades. Una franja vacía muestra «Toca para elegir foto».
 - La vista previa muestra el lienzo completo con las miniaturas y se actualiza al mover cada recorte. Se indica el tamaño de salida.
 - **Guardar** genera un único **JPEG** del lienzo completo. Ancho hasta 2160 px sin superar el ancho del recorte más estrecho; en las verticales cada franja ocupa media anchura, así que el lienzo puede ser el doble del recorte más estrecho. Alto según el formato (hasta 2160 × 3840 en 9:16 o 2160 × 2700 en 4:5); calidad ~0.9; mismo `fileName()` y misma entrega que el resto: descarga directa en Android y escritorio, hoja de compartir en iOS.
