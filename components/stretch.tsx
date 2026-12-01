@@ -3,13 +3,23 @@
 import { useEffect, useState } from "react";
 import { CropModal } from "@/components/crop-modal";
 import { Dialog } from "@/components/dialog";
-import { initialCrop, ratioOf, stretchSize, type Crop, type Photo } from "@/lib/model";
+import {
+  initialCrop,
+  ratioOf,
+  stretchRatio,
+  stretchSize,
+  STRETCH_FORMAT_LIST,
+  type Crop,
+  type Photo,
+  type StretchFormat,
+} from "@/lib/model";
 import { makePhoto } from "@/lib/photo";
 import { saveStretch } from "@/lib/render";
 
 export function Stretch({ onHome }: { onHome: () => void }) {
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [crop, setCrop] = useState<Crop | null>(null);
+  const [format, setFormat] = useState<StretchFormat>("9:16");
   const [cropping, setCropping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -45,18 +55,19 @@ export function Stretch({ onHome }: { onHome: () => void }) {
     if (!photo || !crop) return;
     setSaving(true);
     try {
-      await saveStretch(photo, crop);
+      await saveStretch(photo, crop, format);
     } catch {
       setNotice({
         title: "No se pudo guardar",
-        message: "No se pudo generar el JPEG 9:16. Inténtalo de nuevo.",
+        message: "No se pudo generar el JPEG. Inténtalo de nuevo.",
       });
     } finally {
       setSaving(false);
     }
   }
 
-  const out = crop ? stretchSize(crop.w) : null;
+  const out = crop ? stretchSize(crop.w, format) : null;
+  const ratio = stretchRatio(format);
   const locked = busy || saving;
 
   return (
@@ -74,22 +85,39 @@ export function Stretch({ onHome }: { onHome: () => void }) {
           </button>
           <span className="text-sm font-medium">Stretch</span>
           <span className="rounded-full bg-zinc-900 px-2.5 py-0.5 text-xs font-medium text-white">
-            9:16
+            {format}
           </span>
         </div>
       </header>
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 pb-32 pt-5">
+        <div className="mb-4 flex rounded-full bg-white p-1 text-sm ring-1 ring-black/10">
+          {STRETCH_FORMAT_LIST.map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setFormat(value)}
+              disabled={locked}
+              aria-pressed={format === value}
+              className={`rounded-full px-4 py-1.5 font-medium disabled:opacity-50 ${
+                format === value ? "bg-zinc-900 text-white" : "text-zinc-600"
+              }`}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
+
         {photo && crop ? (
           <>
             <div
               className="relative overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/10"
-              style={{ width: "min(78vw, 340px)", aspectRatio: "9 / 16" }}
+              style={{ width: "min(78vw, 340px)", aspectRatio: String(ratio) }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={photo.thumbUrl}
-                alt="Vista previa estirada a 9:16"
+                alt={`Vista previa estirada a ${format}`}
                 className="pointer-events-none absolute select-none"
                 style={{
                   maxWidth: "none",
@@ -101,7 +129,7 @@ export function Stretch({ onHome }: { onHome: () => void }) {
               />
             </div>
             <p className="mt-3 max-w-xs text-center text-xs leading-relaxed text-zinc-500">
-              Se estira la sección 4:5 elegida al 9:16.
+              Se estira la sección 4:5 elegida al {format}.
               {out ? ` Se guardará a ${out.width} × ${out.height} px.` : ""}
             </p>
             <button
@@ -115,7 +143,7 @@ export function Stretch({ onHome }: { onHome: () => void }) {
           </>
         ) : (
           <p className="max-w-xs text-center text-sm text-zinc-600">
-            Elige una imagen y ajusta su sección 4:5 para convertirla a 9:16.
+            Elige una imagen y ajusta su sección 4:5 para convertirla a {format}.
           </p>
         )}
       </main>
@@ -144,7 +172,7 @@ export function Stretch({ onHome }: { onHome: () => void }) {
                 disabled={locked}
                 className="flex h-12 flex-[1.4] items-center justify-center rounded-full bg-zinc-900 text-sm font-semibold text-white disabled:opacity-50"
               >
-                {saving ? "Guardando…" : "Guardar 9:16"}
+                {saving ? "Guardando…" : `Guardar ${format}`}
               </button>
             </div>
           ) : (
@@ -174,7 +202,7 @@ export function Stretch({ onHome }: { onHome: () => void }) {
           startCrop={crop}
           showSplit={false}
           title="Ajusta el recorte 4:5"
-          previewRatio={ratioOf("9:16")}
+          previewRatio={ratio}
           onCancel={() => setCropping(false)}
           onConfirm={(next) => {
             setCrop(next);

@@ -4,7 +4,7 @@
 
 Construir una PWA que permita seleccionar fotos del dispositivo, elegir un encuadre de cada una y combinarlas en lienzos divididos en dos mitades verticales. Los lienzos se generan durante un único flujo de edición y después se guardan como imágenes para publicarlas en redes sociales.
 
-La app tiene además un flujo aparte, **Stretch**, que estira una imagen a 9:16.
+La app tiene además un flujo aparte, **Stretch**, que estira una imagen a 9:16 o 2:3.
 
 No se trata de generación con IA ni de un editor libre de capas.
 
@@ -187,7 +187,7 @@ Alternativas descartadas por ahora: ZIP (dependencia extra) y exportación por l
 
 ## 9. Experiencia de uso
 
-- Pantalla inicial con tres modos: **Slides** (carrusel), **Stretch** (una imagen a 9:16) y **Layout** (tres franjas horizontales).
+- Pantalla inicial con tres modos: **Slides** (carrusel), **Stretch** (una imagen a 9:16 o 2:3) y **Layout** (3 horizontales, 2 horizontales o 2 verticales).
 - El formato se elige antes de recortar y queda bloqueado.
 - Los lienzos se muestran en horizontal, uno por pantalla, como los slides de una publicación: se desliza lateralmente y hay contador y flechas.
 - Al agregar una foto, la vista salta al lienzo nuevo.
@@ -232,9 +232,9 @@ También deben validarse la instalación de la PWA, el comportamiento offline y 
 Flujo aparte del carrusel, elegido en la pantalla inicial junto a **Slides**.
 
 - Toma **una sola imagen**. El usuario elige la sección **4:5** con el mismo editor de recorte del flujo Slides (arrastre, pellizco y slider de zoom), sin la línea de división en mitades. Si la foto no es 4:5, la sección puede moverse por toda la imagen.
-- La vista previa muestra la sección elegida ya estirada al **9:16**; dentro del editor hay una mini-preview 9:16 que se actualiza al mover o ampliar el recorte.
+- Elige el formato de salida, **9:16** (por defecto) o **2:3**; la sección de origen sigue siendo 4:5. La vista previa muestra la sección elegida ya estirada al formato activo; dentro del editor hay una mini-preview del mismo formato que se actualiza al mover o ampliar el recorte.
 - Al guardar se estira solo la sección elegida, no la foto completa.
-- Salida **JPEG 9:16**, con el mismo criterio de ancho que los lienzos (hasta 2160 px, sin superar el ancho original) y la misma entrega: descarga directa en Android y escritorio, hoja de compartir en iOS.
+- Salida **JPEG 9:16 o 2:3**, con el mismo criterio de ancho que los lienzos (hasta 2160 px, sin superar el ancho original) y la misma entrega: descarga directa en Android y escritorio, hoja de compartir en iOS.
 - Al salir del flujo se descarta la imagen; no se guarda en el proyecto de Slides.
 
 ## 14. Layout
@@ -242,11 +242,11 @@ Flujo aparte del carrusel, elegido en la pantalla inicial junto a **Slides**.
 Flujo aparte del carrusel y de Stretch, elegido en la pantalla inicial.
 
 - Primero se elige el formato del lienzo, solo **9:16** o **4:5**; queda bloqueado como en Slides.
-- El lienzo son **tres franjas horizontales** apiladas, a todo lo ancho. Cada franja mide un tercio del alto: **1080 × 640** en 9:16 y **1080 × 450** en 4:5.
-- Cada franja tiene su propia foto y su propio recorte con la proporción de la franja. Se reutiliza el editor de recorte del flujo Slides (arrastre, pellizco y slider de zoom) sin la línea de división en mitades.
-- Tocar una franja permite elegir o cambiar su foto; el botón **Ajustar** reabre su recorte. Una franja vacía muestra «Toca para elegir foto».
-- **Repetir en las 3** copia la foto y el recorte de la primera franja a las otras dos. Después, cambiar una franja no afecta a las demás: cada una conserva su propia foto y recorte.
+- Después se elige la composición: **3 horizontales** (por defecto), **2 horizontales** o **2 verticales**. La composición se bloquea al elegir la primera foto.
+- En **3 horizontales**, cada franja ocupa un tercio del alto y tiene su propia foto y recorte. Tocar una franja permite elegir o cambiar su foto; **Repetir en las 3** copia la foto y el recorte de la primera franja a las otras dos.
+- En **2 horizontales** y **2 verticales** se elige **una sola foto** que se replica en las dos franjas. Tocar una franja o el botón de la barra inferior cambia esa foto para ambas; el botón **Ajustar** de cada franja mantiene un recorte independiente. Cada franja mide **1080 × 960** o **540 × 1920** en 9:16, y **1080 × 675** o **540 × 1350** en 4:5.
+- Todas las variantes reutilizan el editor de recorte del flujo Slides (arrastre, pellizco y slider de zoom) sin la línea de división en mitades. Una franja vacía muestra «Toca para elegir foto».
 - La vista previa muestra el lienzo completo con las miniaturas y se actualiza al mover cada recorte. Se indica el tamaño de salida.
-- **Guardar** genera un único **JPEG** del lienzo completo. Ancho hasta 2160 px sin superar el ancho del recorte más estrecho; alto según el formato (hasta 2160 × 3840 en 9:16 o 2160 × 2700 en 4:5); calidad ~0.9; mismo `fileName()` y misma entrega que el resto: descarga directa en Android y escritorio, hoja de compartir en iOS.
-- El botón Guardar permanece desactivado hasta que las tres franjas tienen foto y recorte. Si un original no se puede decodificar se usa su miniatura, como en los lienzos; nunca se genera un lienzo en blanco.
+- **Guardar** genera un único **JPEG** del lienzo completo. Ancho hasta 2160 px sin superar el ancho del recorte más estrecho; en las verticales cada franja ocupa media anchura, así que el lienzo puede ser el doble del recorte más estrecho. Alto según el formato (hasta 2160 × 3840 en 9:16 o 2160 × 2700 en 4:5); calidad ~0.9; mismo `fileName()` y misma entrega que el resto: descarga directa en Android y escritorio, hoja de compartir en iOS.
+- El botón Guardar permanece desactivado hasta que todas las franjas tienen foto y recorte. Si un original no se puede decodificar se usa su miniatura, como en los lienzos; nunca se genera un lienzo en blanco.
 - Todo se procesa en el dispositivo: ninguna foto se sube a un servidor.

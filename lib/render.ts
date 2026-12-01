@@ -2,6 +2,8 @@ import {
   FORMATS,
   cropForCanvas,
   exportWidth,
+  layoutBandCount,
+  layoutIsVertical,
   layoutSize,
   stretchSize,
   type Canvas,
@@ -11,6 +13,7 @@ import {
   type LayoutCanvas,
   type Photo,
   type Selection,
+  type StretchFormat,
 } from "./model";
 import { forgetImage, loadImage } from "./photo";
 
@@ -131,8 +134,8 @@ export async function saveCanvas(
   await deliver(blob, fileName());
 }
 
-// Estira al 9:16 solo la sección 4:5 elegida, sin mitades.
-export async function saveStretch(photo: Photo, crop: Crop) {
+// Estira solo la sección 4:5 elegida al formato destino, sin mitades.
+export async function saveStretch(photo: Photo, crop: Crop, format: StretchFormat) {
   let img = await tryLoad(photo.url);
   let used = photo.url;
   if (!img && photo.thumbUrl !== photo.url) {
@@ -144,7 +147,7 @@ export async function saveStretch(photo: Photo, crop: Crop) {
   // El recorte vive en coordenadas del original; se escala si se usa la miniatura.
   const k = img.naturalWidth / photo.width;
   const src = { x: crop.x * k, y: crop.y * k, w: crop.w * k, h: crop.h * k };
-  const { width, height } = stretchSize(crop.w);
+  const { width, height } = stretchSize(crop.w, format);
   const out = document.createElement("canvas");
   out.width = width;
   out.height = height;
@@ -162,7 +165,7 @@ export async function saveStretch(photo: Photo, crop: Crop) {
   await deliver(blob, fileName());
 }
 
-// Tres franjas horizontales a todo lo ancho, una por tercio del lienzo.
+// Tres franjas horizontales o dos franjas en la orientación elegida.
 export async function paintLayout(
   target: HTMLCanvasElement,
   canvas: LayoutCanvas,
@@ -171,12 +174,16 @@ export async function paintLayout(
   const { w, h } = FORMATS[canvas.format];
   const width = opts.width;
   const height = Math.round((width * h) / w);
-  const bands = canvas.bands.slice(0, 3);
+  const count = layoutBandCount(canvas.variant);
+  const vertical = layoutIsVertical(canvas.variant);
+  const bands = canvas.bands.slice(0, count);
 
   const layers: Array<{
     img: HTMLImageElement;
     src: Crop;
-    top: number;
+    x: number;
+    y: number;
+    width: number;
     height: number;
     release: string | null;
   }> = [];
@@ -198,13 +205,17 @@ export async function paintLayout(
     if (!img) continue;
 
     const k = img.naturalWidth / photo.width;
-    const top = Math.round((index * height) / 3);
-    const bottom = Math.round(((index + 1) * height) / 3);
+    const x = vertical ? Math.round((index * width) / 2) : 0;
+    const right = vertical ? Math.round(((index + 1) * width) / 2) : width;
+    const y = vertical ? 0 : Math.round((index * height) / count);
+    const bottom = vertical ? height : Math.round(((index + 1) * height) / count);
     layers.push({
       img,
       src: { x: crop.x * k, y: crop.y * k, w: crop.w * k, h: crop.h * k },
-      top,
-      height: bottom - top,
+      x,
+      y,
+      width: right - x,
+      height: bottom - y,
       release: opts.source === "full" && used === photo.url ? used : null,
     });
   }
@@ -227,9 +238,9 @@ export async function paintLayout(
       layer.src.y,
       layer.src.w,
       layer.src.h,
-      0,
-      layer.top,
-      width,
+      layer.x,
+      layer.y,
+      layer.width,
       layer.height,
     );
     if (layer.release) forgetImage(layer.release);
@@ -240,7 +251,7 @@ export async function paintLayout(
 
 export async function saveLayout(canvas: LayoutCanvas) {
   const out = document.createElement("canvas");
-  const { width } = layoutSize(canvas.bands, canvas.format);
+  const { width } = layoutSize(canvas.bands, canvas.format, canvas.variant);
   const painted = await paintLayout(out, canvas, { width, source: "full" });
   if (!painted) throw new Error("No se pudieron cargar las fotos del lienzo");
   const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/jpeg", 0.9));

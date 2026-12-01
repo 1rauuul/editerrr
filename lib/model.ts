@@ -115,38 +115,80 @@ export function exportWidth(
   return Math.max(1, Math.floor(Math.min(max, Math.min(...widths))));
 }
 
-// Salida de Stretch: ancho nativo hasta 2160 y alto fijo 9:16.
-export function stretchSize(imgW: number, max = 2160) {
+export type StretchFormat = "9:16" | "2:3";
+
+export const STRETCH_FORMATS: Record<StretchFormat, { w: number; h: number }> = {
+  "9:16": { w: 1080, h: 1920 },
+  "2:3": { w: 1080, h: 1620 },
+};
+
+export const STRETCH_FORMAT_LIST: StretchFormat[] = ["9:16", "2:3"];
+
+export function stretchRatio(format: StretchFormat) {
+  return STRETCH_FORMATS[format].w / STRETCH_FORMATS[format].h;
+}
+
+// Salida de Stretch: ancho nativo hasta 2160 y alto según el formato destino.
+export function stretchSize(imgW: number, format: StretchFormat = "9:16", max = 2160) {
   const width = Math.max(1, Math.floor(Math.min(max, imgW)));
-  return { width, height: Math.round((width * FORMATS["9:16"].h) / FORMATS["9:16"].w) };
+  const { w, h } = STRETCH_FORMATS[format];
+  return { width, height: Math.round((width * h) / w) };
 }
 
 export type LayoutFormat = "9:16" | "4:5";
 
 export const LAYOUT_FORMATS: LayoutFormat[] = ["9:16", "4:5"];
 
+export type LayoutVariant = "3h" | "2h" | "2v";
+
+export const LAYOUT_VARIANTS: { id: LayoutVariant; label: string }[] = [
+  { id: "3h", label: "3 horizontales" },
+  { id: "2h", label: "2 horizontales" },
+  { id: "2v", label: "2 verticales" },
+];
+
 export type LayoutBand = { photo: Photo; crop: Crop };
 export type LayoutBands = (LayoutBand | null)[];
 
-export type LayoutCanvas = { format: LayoutFormat; bands: LayoutBands };
+export type LayoutCanvas = { format: LayoutFormat; variant: LayoutVariant; bands: LayoutBands };
 
-// Proporción de una franja: el lienzo completo dividido en tres alturas.
-export function layoutBandRatio(format: LayoutFormat) {
-  return FORMATS[format].w / (FORMATS[format].h / 3);
+export function layoutBandCount(variant: LayoutVariant) {
+  return variant === "3h" ? 3 : 2;
 }
 
-// Copia la primera franja a las tres. Las copias comparten la foto original;
+export function layoutIsVertical(variant: LayoutVariant) {
+  return variant === "2v";
+}
+
+// Proporción de una franja: el lienzo dividido en filas o en dos columnas.
+export function layoutBandRatio(format: LayoutFormat, variant: LayoutVariant = "3h") {
+  const columns = layoutIsVertical(variant) ? 2 : 1;
+  const rows = layoutIsVertical(variant) ? 1 : layoutBandCount(variant);
+  return FORMATS[format].w / columns / (FORMATS[format].h / rows);
+}
+
+// Copia la primera franja a todas. Las copias comparten la foto original;
 // cada franja guarda su propio recorte al editarlo.
 export function repeatFirstBand(bands: LayoutBands): LayoutBands {
   const first = bands[0];
   if (!first) return bands;
-  return [first, first, first];
+  return bands.map(() => first);
 }
 
 // Salida del Layout: ancho hasta 2160 sin superar el recorte más estrecho y
 // alto según el formato completo.
-export function layoutSize(bands: LayoutBands, format: LayoutFormat, max = 2160) {
+export function layoutSize(
+  bands: LayoutBands,
+  format: LayoutFormat,
+  variant: LayoutVariant = "3h",
+  max = 2160,
+) {
   const widths = bands.flatMap((band) => (band ? [band.crop.w] : []));
-  const width = widths.length ? Math.max(1, Math.floor(Math.min(max, ...widths))) : max;
+  // Las franjas verticales ocupan media anchura, así que el lienzo puede ser
+  // el doble del recorte más estrecho sin ampliarlo.
+  const columns = layoutIsVertical(variant) ? 2 : 1;
+  const width = widths.length
+    ? Math.max(1, Math.floor(Math.min(max, Math.min(...widths) * columns)))
+    : max;
   return { width, height: Math.round((width * FORMATS[format].h) / FORMATS[format].w) };
 }

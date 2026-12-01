@@ -8,7 +8,9 @@ import {
   fillsLastRight,
   halfForCanvas,
   initialCrop,
+  layoutBandCount,
   layoutBandRatio,
+  layoutIsVertical,
   layoutSize,
   removeHalf,
   repeatFirstBand,
@@ -168,10 +170,14 @@ assert.deepEqual(clampCrop({ x: 0, y: 570, w: 1080, h: 1350 }, 1080, 1920), {
   h: 1350,
 });
 
-// Stretch: ancho hasta 2160 y alto fijo 9:16.
+// Stretch: ancho hasta 2160 y alto según el formato destino.
 assert.deepEqual(stretchSize(1080), { width: 1080, height: 1920 });
 assert.deepEqual(stretchSize(4000), { width: 2160, height: 3840 });
 assert.deepEqual(stretchSize(500), { width: 500, height: 889 });
+// 2:3 usa la misma sección 4:5 de origen y cambia solo la salida.
+assert.deepEqual(stretchSize(1080, "2:3"), { width: 1080, height: 1620 });
+assert.deepEqual(stretchSize(4000, "2:3"), { width: 2160, height: 3240 });
+assert.deepEqual(stretchSize(500, "2:3"), { width: 500, height: 750 });
 
 // Layout: cada franja es un tercio del alto del lienzo.
 assert.equal(layoutBandRatio("9:16"), 1080 / 640);
@@ -201,5 +207,35 @@ assert.equal(repeated[1], firstBand);
 assert.equal(repeated[2], firstBand);
 const emptyLayout = [null, null, null];
 assert.equal(repeatFirstBand(emptyLayout), emptyLayout);
+
+// Variantes de dos franjas: horizontales y verticales.
+assert.equal(layoutBandCount("3h"), 3);
+assert.equal(layoutBandCount("2h"), 2);
+assert.equal(layoutBandCount("2v"), 2);
+assert.equal(layoutIsVertical("2v"), true);
+assert.equal(layoutIsVertical("2h"), false);
+
+// Cada franja mantiene la proporción de su mitad del lienzo.
+assert.equal(layoutBandRatio("9:16", "2h"), 1080 / 960);
+assert.equal(layoutBandRatio("4:5", "2h"), 1080 / 675);
+assert.equal(layoutBandRatio("9:16", "2v"), 540 / 1920);
+assert.equal(layoutBandRatio("4:5", "2v"), 540 / 1350);
+
+// En vertical cada franja ocupa media anchura: el lienzo puede ser 2× el recorte.
+assert.deepEqual(layoutSize([band(1080), band(1080)], "9:16", "2h"), {
+  width: 1080,
+  height: 1920,
+});
+assert.deepEqual(layoutSize([band(500), band(600)], "9:16", "2v"), {
+  width: 1000,
+  height: 1778,
+});
+assert.deepEqual(layoutSize([band(1500), band(1200)], "4:5", "2v"), {
+  width: 2160,
+  height: 2700,
+});
+
+// Repetir en dos franjas conserva solo esas dos.
+assert.deepEqual(repeatFirstBand([firstBand, null]), [firstBand, firstBand]);
 
 console.log("modelo ok");

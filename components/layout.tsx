@@ -6,13 +6,17 @@ import { Dialog } from "@/components/dialog";
 import {
   FORMATS,
   LAYOUT_FORMATS,
+  LAYOUT_VARIANTS,
   initialCrop,
+  layoutBandCount,
   layoutBandRatio,
+  layoutIsVertical,
   layoutSize,
   repeatFirstBand,
   type Crop,
   type LayoutBands,
   type LayoutFormat,
+  type LayoutVariant,
   type Photo,
 } from "@/lib/model";
 import { makePhoto } from "@/lib/photo";
@@ -20,6 +24,7 @@ import { saveLayout } from "@/lib/render";
 
 export function Layout({ onHome }: { onHome: () => void }) {
   const [format, setFormat] = useState<LayoutFormat | null>(null);
+  const [variant, setVariant] = useState<LayoutVariant>("3h");
   const [bands, setBands] = useState<LayoutBands>(() => [null, null, null]);
   const [cropping, setCropping] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,11 +41,21 @@ export function Layout({ onHome }: { onHome: () => void }) {
 
   if (!format) return <LayoutFormatPicker onPick={setFormat} onHome={onHome} />;
 
-  const ratio = layoutBandRatio(format);
-  const out = layoutSize(bands, format);
-  const ready = bands.every((band) => band !== null);
+  const count = layoutBandCount(variant);
+  const vertical = layoutIsVertical(variant);
+  const ratio = layoutBandRatio(format, variant);
+  const out = layoutSize(bands, format, variant);
+  const ready = bands.length === count && bands.every((band) => band !== null);
   const locked = busy || saving;
+  const hasPhoto = bands.some((band) => band !== null);
+  const single = count === 2;
   const editing = cropping !== null ? bands[cropping] ?? null : null;
+
+  function chooseVariant(next: LayoutVariant) {
+    if (locked || hasPhoto) return;
+    setVariant(next);
+    setBands(Array.from({ length: layoutBandCount(next) }, () => null));
+  }
 
   function pick(index: number) {
     target.current = index;
@@ -57,13 +72,15 @@ export function Layout({ onHome }: { onHome: () => void }) {
     try {
       const photo = await makePhoto(file);
       made.current.add(photo);
-      setBands((prev) =>
-        prev.map((band, i) =>
-          i === index
-            ? { photo, crop: initialCrop(photo.width, photo.height, ratio) }
-            : band,
-        ),
-      );
+      const crop = initialCrop(photo.width, photo.height, ratio);
+      if (single) {
+        // Las variantes de 2 franjas usan una sola foto en todas las franjas.
+        setBands(Array.from({ length: count }, () => ({ photo, crop: { ...crop } })));
+      } else {
+        setBands((prev) =>
+          prev.map((band, i) => (i === index ? { photo, crop: { ...crop } } : band)),
+        );
+      }
       setCropping(index);
     } catch {
       setNotice({
@@ -86,7 +103,7 @@ export function Layout({ onHome }: { onHome: () => void }) {
     if (!format || !ready) return;
     setSaving(true);
     try {
-      await saveLayout({ format, bands });
+      await saveLayout({ format, variant, bands });
     } catch {
       setNotice({
         title: "No se pudo guardar",
@@ -118,15 +135,41 @@ export function Layout({ onHome }: { onHome: () => void }) {
       </header>
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 pb-32 pt-5">
+        <div className="mb-4 grid w-full max-w-xs grid-cols-3 gap-1 rounded-2xl bg-white p-1 shadow-sm ring-1 ring-black/10">
+          {LAYOUT_VARIANTS.map((item) => {
+            const active = item.id === variant;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => chooseVariant(item.id)}
+                disabled={locked || hasPhoto}
+                aria-pressed={active}
+                className={`flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-medium disabled:opacity-60 ${
+                  active ? "bg-zinc-900 text-white" : "text-zinc-600"
+                }`}
+              >
+                <VariantIcon variant={item.id} active={active} />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
         <div
-          className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/10"
+          className={`flex overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/10 ${
+            vertical ? "flex-row" : "flex-col"
+          }`}
           style={{
             width: "min(72vw, 320px)",
             aspectRatio: `${FORMATS[format].w} / ${FORMATS[format].h}`,
           }}
         >
           {bands.map((band, index) => (
-            <div key={index} className="relative min-h-0 flex-1 overflow-hidden bg-zinc-100">
+            <div
+              key={index}
+              className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-zinc-100"
+            >
               {band ? (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -173,24 +216,40 @@ export function Layout({ onHome }: { onHome: () => void }) {
         </div>
 
         <p className="mt-3 max-w-xs text-center text-xs leading-relaxed text-zinc-500">
-          Tres franjas con su propia foto y recorte. Se guardará a {out.width} × {out.height} px.
+          {single
+            ? `Una foto repetida en ${count} franjas, con recorte independiente. Toca una franja para cambiarla.`
+            : "Tres franjas con su propia foto y recorte. Toca una franja para cambiarla."}{" "}
+          Se guardará a {out.width} × {out.height} px.
         </p>
         <p className="mt-1 max-w-xs text-center text-[11px] text-zinc-400">
-          Toca una franja para cambiar su foto · Ajustar afina el encuadre
+          {hasPhoto
+            ? "La composición queda bloqueada hasta volver a Inicio."
+            : "La composición se bloquea al elegir la primera foto."}
         </p>
       </main>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-black/5 bg-white/90 backdrop-blur">
         <div className="mx-auto w-full max-w-md px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
           <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setBands((prev) => repeatFirstBand(prev))}
-              disabled={!bands[0] || locked}
-              className="flex h-12 flex-1 items-center justify-center rounded-full bg-white text-sm font-semibold text-zinc-900 ring-1 ring-black/10 disabled:opacity-40"
-            >
-              Repetir en las 3
-            </button>
+            {single ? (
+              <button
+                type="button"
+                onClick={() => pick(0)}
+                disabled={locked}
+                className="flex h-12 flex-1 items-center justify-center rounded-full bg-white text-sm font-semibold text-zinc-900 ring-1 ring-black/10 disabled:opacity-40"
+              >
+                {hasPhoto ? "Cambiar foto" : "Elegir foto"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setBands((prev) => repeatFirstBand(prev))}
+                disabled={!bands[0] || locked}
+                className="flex h-12 flex-1 items-center justify-center rounded-full bg-white text-sm font-semibold text-zinc-900 ring-1 ring-black/10 disabled:opacity-40"
+              >
+                Repetir en las 3
+              </button>
+            )}
             <button
               type="button"
               onClick={save}
@@ -236,6 +295,27 @@ export function Layout({ onHome }: { onHome: () => void }) {
   );
 }
 
+function VariantIcon({ variant, active }: { variant: LayoutVariant; active: boolean }) {
+  const frame = active ? "border-white/70" : "border-zinc-400";
+  const band = active ? "bg-white/80" : "bg-zinc-400";
+  if (variant === "2v") {
+    return (
+      <span className={`flex h-6 w-6 gap-[2px] rounded-[3px] border p-[2px] ${frame}`}>
+        <span className={`flex-1 rounded-[1px] ${band}`} />
+        <span className={`flex-1 rounded-[1px] ${band}`} />
+      </span>
+    );
+  }
+  const rows = variant === "3h" ? 3 : 2;
+  return (
+    <span className={`flex h-6 w-6 flex-col gap-[2px] rounded-[3px] border p-[2px] ${frame}`}>
+      {Array.from({ length: rows }, (_, index) => (
+        <span key={index} className={`flex-1 rounded-[1px] ${band}`} />
+      ))}
+    </span>
+  );
+}
+
 function LayoutFormatPicker({
   onPick,
   onHome,
@@ -255,7 +335,7 @@ function LayoutFormatPicker({
         </button>
         <h1 className="text-2xl font-semibold tracking-tight">Elige el formato</h1>
         <p className="mt-2 text-sm text-zinc-600">
-          Se aplica a las tres franjas y no se puede cambiar después.
+          Se aplica al lienzo y no se puede cambiar después.
         </p>
 
         <div className="mt-6 space-y-3">
@@ -270,13 +350,9 @@ function LayoutFormatPicker({
               >
                 <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-zinc-100">
                   <span
-                    className="flex flex-col overflow-hidden rounded-sm"
+                    className="rounded-sm bg-zinc-400"
                     style={{ width: 40 * (w / h), height: 40 }}
-                  >
-                    <span className="flex-1 bg-zinc-300" />
-                    <span className="flex-1 bg-zinc-400" />
-                    <span className="flex-1 bg-zinc-300" />
-                  </span>
+                  />
                 </span>
                 <span>
                   <span className="block text-base font-semibold">{label}</span>
