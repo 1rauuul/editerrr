@@ -23,16 +23,18 @@ import { makePhoto } from "@/lib/photo";
 import { saveLayout } from "@/lib/render";
 
 export function Layout({
-  onHome,
+  format,
+  onBack,
   onDirtyChange,
 }: {
-  onHome: () => void;
+  format: LayoutFormat;
+  onBack: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const [format, setFormat] = useState<LayoutFormat | null>(null);
   const [variant, setVariant] = useState<LayoutVariant>("3h");
   const [bands, setBands] = useState<LayoutBands>(() => [null, null, null]);
   const [cropping, setCropping] = useState<number | null>(null);
+  const [pendingVariant, setPendingVariant] = useState<LayoutVariant | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
@@ -50,8 +52,6 @@ export function Layout({
     onDirtyChange(hasPhoto || busy);
   }, [busy, hasPhoto, onDirtyChange]);
 
-  if (!format) return <LayoutFormatPicker onPick={setFormat} onHome={onHome} />;
-
   const count = layoutBandCount(variant);
   const vertical = layoutIsVertical(variant);
   const ratio = layoutBandRatio(format, variant);
@@ -60,9 +60,21 @@ export function Layout({
   const editing = cropping !== null ? bands[cropping] ?? null : null;
 
   function chooseVariant(next: LayoutVariant) {
-    if (locked || hasPhoto) return;
+    if (locked || next === variant) return;
+    if (hasPhoto) {
+      setPendingVariant(next);
+      return;
+    }
+    applyVariant(next);
+  }
+
+  function applyVariant(next: LayoutVariant | null) {
+    if (!next) return;
+    made.current.forEach(revoke);
+    made.current.clear();
     setVariant(next);
     setBands(Array.from({ length: layoutBandCount(next) }, () => null));
+    setPendingVariant(null);
   }
 
   function pick(index: number) {
@@ -103,7 +115,7 @@ export function Layout({
   }
 
   async function save() {
-    if (!format || !ready) return;
+    if (!ready) return;
     setSaving(true);
     try {
       await saveLayout({ format, variant, bands });
@@ -119,7 +131,7 @@ export function Layout({
 
   return (
     <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
-      <ScreenHeader title="Layout" badge={format} onBack={onHome} backDisabled={locked} />
+      <ScreenHeader title="Layout" badge={format} onBack={onBack} backDisabled={locked} />
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 pb-32 pt-5">
         <div className="mb-4 grid w-full max-w-xs grid-cols-3 gap-1 rounded-2xl bg-white p-1 shadow-sm ring-1 ring-black/10">
@@ -130,7 +142,7 @@ export function Layout({
                 key={item.id}
                 type="button"
                 onClick={() => chooseVariant(item.id)}
-                disabled={locked || hasPhoto}
+                disabled={locked}
                 aria-pressed={active}
                 aria-label={item.label}
                 className={`flex items-center justify-center rounded-xl py-2 disabled:opacity-60 ${
@@ -218,7 +230,7 @@ export function Layout({
               disabled={!bands[0] || locked}
               className="flex h-12 flex-1 items-center justify-center rounded-full bg-white text-sm font-semibold text-zinc-900 ring-1 ring-black/10 disabled:opacity-40"
             >
-              Repetir en las {count}
+              repertir
             </button>
             <button
               type="button"
@@ -226,7 +238,7 @@ export function Layout({
               disabled={!ready || locked}
               className="flex h-12 flex-[1.4] items-center justify-center rounded-full bg-zinc-900 text-sm font-semibold text-white disabled:opacity-50"
             >
-              {saving ? "Guardando…" : `Guardar ${format}`}
+              {saving ? "saving…" : `save`}
             </button>
           </div>
           <input
@@ -250,6 +262,18 @@ export function Layout({
           title={`Ajusta la franja ${cropping + 1}`}
           onCancel={() => setCropping(null)}
           onConfirm={(crop) => confirmCrop(cropping, crop)}
+        />
+      )}
+
+      {pendingVariant && (
+        <Dialog
+          title="Cambiar composición"
+          message="Se perderá la composición actual."
+          onDismiss={() => setPendingVariant(null)}
+          actions={[
+            { label: "Cancelar", onClick: () => setPendingVariant(null) },
+            { label: "Cambiar", primary: true, onClick: () => applyVariant(pendingVariant) },
+          ]}
         />
       )}
 
@@ -286,18 +310,18 @@ function VariantIcon({ variant, active }: { variant: LayoutVariant; active: bool
   );
 }
 
-function LayoutFormatPicker({
+export function LayoutFormatPicker({
   onPick,
-  onHome,
+  onBack,
 }: {
   onPick: (format: LayoutFormat) => void;
-  onHome: () => void;
+  onBack: () => void;
 }) {
   return (
     <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
-      <ScreenHeader title="Layout" onBack={onHome} />
+      <ScreenHeader title="Layout" onBack={onBack} />
       <main className="mx-auto w-full max-w-md flex-1 px-5 pb-10 pt-8">
-        <ScreenTitle>Elige el formato</ScreenTitle>
+        <ScreenTitle>size</ScreenTitle>
 
         <div className="mt-6 space-y-3">
           {LAYOUT_FORMATS.map((key) => {

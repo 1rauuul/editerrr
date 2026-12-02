@@ -17,10 +17,10 @@ import { makePhoto } from "@/lib/photo";
 import { saveStretch } from "@/lib/render";
 
 export function Stretch({
-  onHome,
+  onBack,
   onDirtyChange,
 }: {
-  onHome: () => void;
+  onBack: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [photo, setPhoto] = useState<Photo | null>(null);
@@ -81,7 +81,7 @@ export function Stretch({
 
   return (
     <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
-      <ScreenHeader title="Stretch" badge={format} onBack={onHome} backDisabled={locked} />
+      <ScreenHeader title="Stretch" badge={format} onBack={onBack} backDisabled={locked} />
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 pb-32 pt-5">
         <div className="mb-4 flex rounded-full bg-white p-1 text-sm ring-1 ring-black/10">

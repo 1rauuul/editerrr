@@ -4,17 +4,38 @@ import { useEffect, useRef, useState } from "react";
 import { CanvasCard } from "@/components/canvas-card";
 import { CropModal } from "@/components/crop-modal";
 import { Dialog } from "@/components/dialog";
-import { Layout } from "@/components/layout";
+import { Layout, LayoutFormatPicker } from "@/components/layout";
 import { ModePicker } from "@/components/mode-picker";
 import { OptionCard, ScreenHeader, ScreenTitle } from "@/components/screen";
 import { Stretch } from "@/components/stretch";
-import { FORMATS, MAX_CANVASES, fillsLastRight, ratioOf, type Format, type Photo } from "@/lib/model";
+import {
+  FORMATS,
+  MAX_CANVASES,
+  fillsLastRight,
+  ratioOf,
+  type Format,
+  type LayoutFormat,
+  type Photo,
+} from "@/lib/model";
 import { makePhoto } from "@/lib/photo";
 import { useEditor } from "@/lib/store";
 
-type Mode = "home" | "slides" | "stretch" | "layout";
+type Step =
+  | "home"
+  | "slides-format"
+  | "slides-editor"
+  | "stretch"
+  | "layout-format"
+  | "layout-editor";
+type Feature = "slides" | "stretch" | "layout";
 
 const SCREEN_KEY = "edtrScreen";
+
+function previousStep(step: Step): Step {
+  if (step === "slides-editor") return "slides-format";
+  if (step === "layout-editor") return "layout-format";
+  return "home";
+}
 
 export default function Editor() {
   const format = useEditor((s) => s.format);
@@ -22,27 +43,29 @@ export default function Editor() {
   const canvases = useEditor((s) => s.canvases);
   const addPhoto = useEditor((s) => s.addPhoto);
   const reset = useEditor((s) => s.reset);
-  const [mode, setMode] = useState<Mode>("home");
+  const [step, setStep] = useState<Step>("home");
+  const [layoutFormat, setLayoutFormat] = useState<LayoutFormat | null>(null);
   const [queue, setQueue] = useState<Photo[]>([]);
   const [busy, setBusy] = useState(false);
   const [slide, setSlide] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [pendingLeave, setPendingLeave] = useState(false);
+  const [pendingTarget, setPendingTarget] = useState<Step | null>(null);
   const [featureDirty, setFeatureDirty] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const previousCount = useRef(0);
-  const modeRef = useRef<Mode>("home");
+  const stepRef = useRef<Step>("home");
   const dirtyRef = useRef(false);
   const leavingRef = useRef(false);
   const sessionRef = useRef(0);
+  const applyBackRef = useRef<(target: Step) => void>(() => {});
 
   const dirty =
-    mode === "slides" ? canvases.length > 0 || queue.length > 0 || busy : featureDirty;
-
-  useEffect(() => {
-    modeRef.current = mode;
-  }, [mode]);
+    step === "slides-editor"
+      ? canvases.length > 0 || queue.length > 0 || busy
+      : step === "stretch" || step === "layout-editor"
+        ? featureDirty
+        : false;
 
   useEffect(() => {
     dirtyRef.current = dirty;
@@ -58,8 +81,8 @@ export default function Editor() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  // Cada pantalla ocupa una entrada del historial: el gesto de regresar vuelve
-  // a Inicio en lugar de cerrar la app, y avisa si hay trabajo sin guardar.
+  // Cada pantalla ocupa una entrada del historial: el gesto de regresar sube un
+  // nivel (editor → formato → inicio) y avisa si hay trabajo sin guardar.
   useEffect(() => {
     history.replaceState({ ...(history.state ?? {}), [SCREEN_KEY]: "home" }, "");
 
@@ -68,14 +91,15 @@ export default function Editor() {
         leavingRef.current = false;
         return;
       }
-      const current = modeRef.current;
+      const current = stepRef.current;
       if (current === "home") return;
+      const target = previousStep(current);
       if (!dirtyRef.current) {
-        setMode("home");
+        applyBackRef.current(target);
         return;
       }
       history.pushState({ ...(history.state ?? {}), [SCREEN_KEY]: current }, "");
-      setPendingLeave(true);
+      setPendingTarget(target);
     };
 
     window.addEventListener("popstate", onPopState);
@@ -91,73 +115,133 @@ export default function Editor() {
     previousCount.current = canvases.length;
   }, [canvases.length]);
 
-  function openMode(next: Mode) {
-    if (next === "home") {
-      requestHome();
-      return;
-    }
-    sessionRef.current += 1;
-    history.pushState({ ...(history.state ?? {}), [SCREEN_KEY]: next }, "");
-    setPendingLeave(false);
-    setFeatureDirty(false);
-    setMode(next);
+  function changeStep(next: Step) {
+    stepRef.current = next;
+    setStep(next);
   }
 
-  function exitToHome(discard: boolean) {
+  function openMode(next: Feature) {
     sessionRef.current += 1;
-    setPendingLeave(false);
+    if (next === "slides") reset();
+    if (next === "layout") setLayoutFormat(null);
     setFeatureDirty(false);
-    if (discard) {
+    setPendingTarget(null);
+    const target: Step =
+      next === "slides" ? "slides-format" : next === "stretch" ? "stretch" : "layout-format";
+    history.pushState({ ...(history.state ?? {}), [SCREEN_KEY]: target }, "");
+    changeStep(target);
+  }
+
+  function goStep(next: Step) {
+    history.pushState({ ...(history.state ?? {}), [SCREEN_KEY]: next }, "");
+    setFeatureDirty(false);
+    changeStep(next);
+  }
+
+  function chooseSlidesFormat(next: Format) {
+    chooseFormat(next);
+    goStep("slides-editor");
+  }
+
+  function chooseLayoutFormat(next: LayoutFormat) {
+    setLayoutFormat(next);
+    goStep("layout-editor");
+  }
+
+  function clearQueue() {
+    setQueue((current) => {
+      current.forEach(revoke);
+      return [];
+    });
+  }
+
+  function applyBackTarget(target: Step) {
+    sessionRef.current += 1;
+    if (target === "slides-format") {
       clearQueue();
-      if (mode === "slides") reset();
+      reset();
     }
-    setMode("home");
-    if (history.state?.[SCREEN_KEY] === mode) {
+    if (target === "layout-format") setLayoutFormat(null);
+    setFeatureDirty(false);
+    changeStep(target);
+  }
+
+  useEffect(() => {
+    applyBackRef.current = applyBackTarget;
+  });
+
+  function commitBack(target: Step | null) {
+    if (!target) return;
+    setPendingTarget(null);
+    applyBackTarget(target);
+    if (history.state?.[SCREEN_KEY] === step) {
       leavingRef.current = true;
       history.back();
+    } else {
+      history.replaceState({ ...(history.state ?? {}), [SCREEN_KEY]: target }, "");
     }
   }
 
-  function requestHome() {
-    if (mode === "home") return;
+  function requestBack() {
+    if (step === "home") return;
+    const target = previousStep(step);
     if (dirtyRef.current) {
-      setPendingLeave(true);
+      setPendingTarget(target);
       return;
     }
-    exitToHome(false);
+    commitBack(target);
   }
 
-  const leaveDialog = pendingLeave ? (
+  const pendingToFormat =
+    pendingTarget === "slides-format" || pendingTarget === "layout-format";
+
+  const leaveDialog = pendingTarget ? (
     <Dialog
-      title="Volver al inicio"
-      message="Se perderá lo que llevas hecho."
-      onDismiss={() => setPendingLeave(false)}
+      title={pendingToFormat ? "Volver al formato" : "Volver al inicio"}
+      message={
+        pendingToFormat ? "Se perderá la composición actual." : "Se perderá lo que llevas hecho."
+      }
+      onDismiss={() => setPendingTarget(null)}
       actions={[
-        { label: "Cancelar", onClick: () => setPendingLeave(false) },
-        { label: "Salir", danger: true, onClick: () => exitToHome(true) },
+        { label: "Cancelar", onClick: () => setPendingTarget(null) },
+        { label: "Volver", primary: true, onClick: () => commitBack(pendingTarget) },
       ]}
     />
   ) : null;
 
-  if (mode === "home") return <ModePicker onPick={openMode} />;
-  if (mode === "stretch")
+  if (step === "home") return <ModePicker onPick={openMode} />;
+  if (step === "stretch")
     return (
       <>
-        <Stretch onHome={requestHome} onDirtyChange={setFeatureDirty} />
+        <Stretch onBack={requestBack} onDirtyChange={setFeatureDirty} />
         {leaveDialog}
       </>
     );
-  if (mode === "layout")
+  if (step === "layout-format")
     return (
       <>
-        <Layout onHome={requestHome} onDirtyChange={setFeatureDirty} />
+        <LayoutFormatPicker onPick={chooseLayoutFormat} onBack={requestBack} />
         {leaveDialog}
       </>
     );
-  if (!format)
+  if (step === "layout-editor") {
+    if (layoutFormat)
+      return (
+        <>
+          <Layout
+            format={layoutFormat}
+            onBack={requestBack}
+            onDirtyChange={setFeatureDirty}
+          />
+          {leaveDialog}
+        </>
+      );
+    return <LayoutFormatPicker onPick={chooseLayoutFormat} onBack={requestBack} />;
+  }
+  if (step === "slides-format" || !format)
     return (
       <>
-        <FormatPicker onPick={chooseFormat} onBack={requestHome} />
+        <FormatPicker onPick={chooseSlidesFormat} onBack={requestBack} />
         {leaveDialog}
       </>
     );
@@ -217,19 +301,12 @@ export default function Editor() {
     }
   }
 
-  function clearQueue() {
-    queue.forEach(revoke);
-    setQueue([]);
-  }
-
   function newProject() {
     if (canvases.length) {
       setConfirmReset(true);
       return;
     }
-    sessionRef.current += 1;
-    clearQueue();
-    reset();
+    commitBack("slides-format");
   }
 
   return (
@@ -238,7 +315,7 @@ export default function Editor() {
         <ScreenHeader
           title="Slides"
           badge={format}
-          onBack={requestHome}
+          onBack={requestBack}
           action={
             <button
               type="button"
@@ -299,7 +376,7 @@ export default function Editor() {
                 busy ? "bg-zinc-300 text-zinc-600" : "bg-zinc-900 text-white"
               }`}
             >
-              {busy ? "Procesando…" : "Agregar foto"}
+              {busy ? "…" : "add"}
               <input
                 type="file"
                 accept="image/*"
@@ -342,10 +419,8 @@ export default function Editor() {
               label: "Descartar",
               danger: true,
               onClick: () => {
-                sessionRef.current += 1;
                 setConfirmReset(false);
-                clearQueue();
-                reset();
+                commitBack("slides-format");
               },
             },
           ]}
@@ -377,7 +452,7 @@ function FormatPicker({
     <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
       <ScreenHeader title="Slides" onBack={onBack} />
       <main className="mx-auto w-full max-w-md flex-1 px-5 pb-10 pt-8">
-        <ScreenTitle>Elige el formato</ScreenTitle>
+        <ScreenTitle>size</ScreenTitle>
 
         <div className="mt-6 space-y-3">
           {(Object.keys(FORMATS) as Format[]).map((key) => {

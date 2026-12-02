@@ -14,13 +14,13 @@ export function BackButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      aria-label="Volver al inicio"
+      aria-label="Atrás"
       className="-ml-2 flex h-10 items-center justify-self-start rounded-full pl-2 pr-2 text-sm text-zinc-600 disabled:opacity-40"
     >
       <span aria-hidden="true" className="mr-0.5 text-lg leading-none">
         ‹
       </span>
-      Inicio
+      Atrás
     </button>
   );
 }

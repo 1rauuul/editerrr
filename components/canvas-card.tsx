@@ -90,7 +90,7 @@ export function CanvasCard({
           disabled={saving}
           className="rounded-full bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
         >
-          {saving ? "Guardando…" : "Guardar"}
+          {saving ? "..." : "save"}
         </button>
       </div>
 
