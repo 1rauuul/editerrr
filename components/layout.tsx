@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CropModal } from "@/components/crop-modal";
 import { Dialog } from "@/components/dialog";
+import { OptionCard, ScreenHeader, ScreenTitle } from "@/components/screen";
 import {
   FORMATS,
   LAYOUT_FORMATS,
@@ -11,7 +12,6 @@ import {
   layoutBandCount,
   layoutBandRatio,
   layoutIsVertical,
-  layoutSize,
   repeatFirstBand,
   type Crop,
   type LayoutBands,
@@ -22,7 +22,13 @@ import {
 import { makePhoto } from "@/lib/photo";
 import { saveLayout } from "@/lib/render";
 
-export function Layout({ onHome }: { onHome: () => void }) {
+export function Layout({
+  onHome,
+  onDirtyChange,
+}: {
+  onHome: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const [format, setFormat] = useState<LayoutFormat | null>(null);
   const [variant, setVariant] = useState<LayoutVariant>("3h");
   const [bands, setBands] = useState<LayoutBands>(() => [null, null, null]);
@@ -33,21 +39,24 @@ export function Layout({ onHome }: { onHome: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const target = useRef(0);
   const made = useRef(new Set<Photo>());
+  const hasPhoto = bands.some((band) => band !== null);
 
   useEffect(() => {
     const photos = made.current;
     return () => photos.forEach(revoke);
   }, []);
 
+  useEffect(() => {
+    onDirtyChange(hasPhoto || busy);
+  }, [busy, hasPhoto, onDirtyChange]);
+
   if (!format) return <LayoutFormatPicker onPick={setFormat} onHome={onHome} />;
 
   const count = layoutBandCount(variant);
   const vertical = layoutIsVertical(variant);
   const ratio = layoutBandRatio(format, variant);
-  const out = layoutSize(bands, format, variant);
   const ready = bands.length === count && bands.every((band) => band !== null);
   const locked = busy || saving;
-  const hasPhoto = bands.some((band) => band !== null);
   const editing = cropping !== null ? bands[cropping] ?? null : null;
 
   function chooseVariant(next: LayoutVariant) {
@@ -110,23 +119,7 @@ export function Layout({ onHome }: { onHome: () => void }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
-      <header className="sticky top-0 z-20 border-b border-black/5 bg-zinc-100/90 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-md items-center justify-between px-4 py-3">
-          <button
-            type="button"
-            onClick={onHome}
-            disabled={locked}
-            aria-label="Volver al inicio"
-            className="flex items-center gap-1 rounded-lg text-sm text-zinc-600 disabled:opacity-40"
-          >
-            <span className="text-lg">‹</span> Inicio
-          </button>
-          <span className="text-sm font-medium">Layout</span>
-          <span className="rounded-full bg-zinc-900 px-2.5 py-0.5 text-xs font-medium text-white">
-            {format}
-          </span>
-        </div>
-      </header>
+      <ScreenHeader title="Layout" badge={format} onBack={onHome} backDisabled={locked} />
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 pb-32 pt-5">
         <div className="mb-4 grid w-full max-w-xs grid-cols-3 gap-1 rounded-2xl bg-white p-1 shadow-sm ring-1 ring-black/10">
@@ -190,7 +183,7 @@ export function Layout({ onHome }: { onHome: () => void }) {
                     type="button"
                     onClick={() => setCropping(index)}
                     disabled={locked}
-                    className="absolute bottom-1.5 right-1.5 z-10 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+                    className="absolute bottom-1.5 right-1.5 z-10 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-zinc-900 shadow ring-1 ring-black/10 disabled:opacity-50"
                   >
                     Ajustar
                   </button>
@@ -200,24 +193,20 @@ export function Layout({ onHome }: { onHome: () => void }) {
                   type="button"
                   onClick={() => pick(index)}
                   disabled={locked}
-                  className="flex h-full w-full items-center justify-center text-xs text-zinc-500 disabled:opacity-50"
+                  aria-label={`Elegir foto para la franja ${index + 1}`}
+                  className="flex h-full w-full items-center justify-center disabled:opacity-50"
                 >
-                  Toca para elegir foto
+                  <span
+                    aria-hidden="true"
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-xl leading-none text-zinc-500 shadow-sm ring-1 ring-black/10"
+                  >
+                    +
+                  </span>
                 </button>
               )}
             </div>
           ))}
         </div>
-
-        <p className="mt-3 max-w-xs text-center text-xs leading-relaxed text-zinc-500">
-          {count === 3 ? "Tres franjas" : "Dos franjas"} con su propia foto y recorte.
-          Toca una franja para cambiarla. Se guardará a {out.width} × {out.height} px.
-        </p>
-        <p className="mt-1 max-w-xs text-center text-[11px] text-zinc-400">
-          {hasPhoto
-            ? "La composición queda bloqueada hasta volver a Inicio."
-            : "La composición se bloquea al elegir la primera foto."}
-        </p>
       </main>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-black/5 bg-white/90 backdrop-blur">
@@ -305,49 +294,30 @@ function LayoutFormatPicker({
   onHome: () => void;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col justify-center bg-zinc-100 px-5 py-10 text-zinc-900">
-      <div className="mx-auto w-full max-w-md">
-        <button
-          type="button"
-          onClick={onHome}
-          className="mb-6 flex items-center gap-1 text-sm text-zinc-600"
-        >
-          <span className="text-lg">‹</span> Inicio
-        </button>
-        <h1 className="text-2xl font-semibold tracking-tight">Elige el formato</h1>
-        <p className="mt-2 text-sm text-zinc-600">
-          Se aplica al lienzo y no se puede cambiar después.
-        </p>
+    <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
+      <ScreenHeader title="Layout" onBack={onHome} />
+      <main className="mx-auto w-full max-w-md flex-1 px-5 pb-10 pt-8">
+        <ScreenTitle>Elige el formato</ScreenTitle>
 
         <div className="mt-6 space-y-3">
           {LAYOUT_FORMATS.map((key) => {
-            const { w, h, label, hint } = FORMATS[key];
+            const { w, h, label } = FORMATS[key];
             return (
-              <button
+              <OptionCard
                 key={key}
-                type="button"
+                title={label}
                 onClick={() => onPick(key)}
-                className="flex w-full items-center gap-4 rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-black/5 active:scale-[0.99]"
-              >
-                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-zinc-100">
+                visual={
                   <span
                     className="rounded-sm bg-zinc-400"
                     style={{ width: 40 * (w / h), height: 40 }}
                   />
-                </span>
-                <span>
-                  <span className="block text-base font-semibold">{label}</span>
-                  <span className="block text-sm text-zinc-500">{hint}</span>
-                </span>
-              </button>
+                }
+              />
             );
           })}
         </div>
-
-        <p className="mt-8 text-xs leading-relaxed text-zinc-500">
-          Las fotos se procesan en tu dispositivo y nunca se envían a un servidor.
-        </p>
-      </div>
+      </main>
     </div>
   );
 }

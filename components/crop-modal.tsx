@@ -166,7 +166,7 @@ export function CropModal({
         </div>
       </div>
 
-      <div className="px-6 pb-8 pt-2">
+      <div className="px-6 pb-6 pt-2">
         <input
           type="range"
           min={1}
@@ -177,9 +177,6 @@ export function CropModal({
           className="w-full accent-white"
           aria-label="Zoom"
         />
-        <p className="mt-3 text-center text-xs text-white/50">
-          Arrastra para mover · Pellizca o usa el control para ampliar
-        </p>
       </div>
     </div>
   );

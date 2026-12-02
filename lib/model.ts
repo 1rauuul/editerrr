@@ -1,9 +1,9 @@
 export type Format = "4:5" | "1:1" | "9:16";
 
-export const FORMATS: Record<Format, { w: number; h: number; label: string; hint: string }> = {
-  "4:5": { w: 1080, h: 1350, label: "4:5", hint: "Feed de Instagram" },
-  "1:1": { w: 1080, h: 1080, label: "1:1", hint: "Publicación cuadrada" },
-  "9:16": { w: 1080, h: 1920, label: "9:16", hint: "Historias y TikTok" },
+export const FORMATS: Record<Format, { w: number; h: number; label: string }> = {
+  "4:5": { w: 1080, h: 1350, label: "4:5" },
+  "1:1": { w: 1080, h: 1080, label: "1:1" },
+  "9:16": { w: 1080, h: 1920, label: "9:16" },
 };
 
 export const MAX_CANVASES = 35;

@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import { CropModal } from "@/components/crop-modal";
 import { Dialog } from "@/components/dialog";
+import { ScreenHeader } from "@/components/screen";
 import {
   initialCrop,
   ratioOf,
   stretchRatio,
-  stretchSize,
   STRETCH_FORMAT_LIST,
   type Crop,
   type Photo,
@@ -16,7 +16,13 @@ import {
 import { makePhoto } from "@/lib/photo";
 import { saveStretch } from "@/lib/render";
 
-export function Stretch({ onHome }: { onHome: () => void }) {
+export function Stretch({
+  onHome,
+  onDirtyChange,
+}: {
+  onHome: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [crop, setCrop] = useState<Crop | null>(null);
   const [format, setFormat] = useState<StretchFormat>("9:16");
@@ -29,6 +35,10 @@ export function Stretch({ onHome }: { onHome: () => void }) {
     if (!photo) return;
     return () => revoke(photo);
   }, [photo]);
+
+  useEffect(() => {
+    onDirtyChange(photo !== null || busy);
+  }, [busy, onDirtyChange, photo]);
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -66,29 +76,12 @@ export function Stretch({ onHome }: { onHome: () => void }) {
     }
   }
 
-  const out = crop ? stretchSize(crop.w, format) : null;
   const ratio = stretchRatio(format);
   const locked = busy || saving;
 
   return (
     <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
-      <header className="sticky top-0 z-20 border-b border-black/5 bg-zinc-100/90 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-md items-center justify-between px-4 py-3">
-          <button
-            type="button"
-            onClick={onHome}
-            disabled={locked}
-            aria-label="Volver al inicio"
-            className="flex items-center gap-1 rounded-lg text-sm text-zinc-600 disabled:opacity-40"
-          >
-            <span className="text-lg">‹</span> Inicio
-          </button>
-          <span className="text-sm font-medium">Stretch</span>
-          <span className="rounded-full bg-zinc-900 px-2.5 py-0.5 text-xs font-medium text-white">
-            {format}
-          </span>
-        </div>
-      </header>
+      <ScreenHeader title="Stretch" badge={format} onBack={onHome} backDisabled={locked} />
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 pb-32 pt-5">
         <div className="mb-4 flex rounded-full bg-white p-1 text-sm ring-1 ring-black/10">
@@ -108,7 +101,7 @@ export function Stretch({ onHome }: { onHome: () => void }) {
           ))}
         </div>
 
-        {photo && crop ? (
+        {photo && crop && (
           <>
             <div
               className="relative overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/10"
@@ -128,10 +121,6 @@ export function Stretch({ onHome }: { onHome: () => void }) {
                 }}
               />
             </div>
-            <p className="mt-3 max-w-xs text-center text-xs leading-relaxed text-zinc-500">
-              Se estira la sección 4:5 elegida al {format}.
-              {out ? ` Se guardará a ${out.width} × ${out.height} px.` : ""}
-            </p>
             <button
               type="button"
               onClick={() => setCropping(true)}
@@ -141,10 +130,6 @@ export function Stretch({ onHome }: { onHome: () => void }) {
               Ajustar recorte 4:5
             </button>
           </>
-        ) : (
-          <p className="max-w-xs text-center text-sm text-zinc-600">
-            Elige una imagen y ajusta su sección 4:5 para convertirla a {format}.
-          </p>
         )}
       </main>
 

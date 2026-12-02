@@ -6,12 +6,15 @@ import { CropModal } from "@/components/crop-modal";
 import { Dialog } from "@/components/dialog";
 import { Layout } from "@/components/layout";
 import { ModePicker } from "@/components/mode-picker";
+import { OptionCard, ScreenHeader, ScreenTitle } from "@/components/screen";
 import { Stretch } from "@/components/stretch";
 import { FORMATS, MAX_CANVASES, fillsLastRight, ratioOf, type Format, type Photo } from "@/lib/model";
 import { makePhoto } from "@/lib/photo";
 import { useEditor } from "@/lib/store";
 
 type Mode = "home" | "slides" | "stretch" | "layout";
+
+const SCREEN_KEY = "edtrScreen";
 
 export default function Editor() {
   const format = useEditor((s) => s.format);
@@ -24,16 +27,60 @@ export default function Editor() {
   const [busy, setBusy] = useState(false);
   const [slide, setSlide] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [pendingLeave, setPendingLeave] = useState(false);
+  const [featureDirty, setFeatureDirty] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const previousCount = useRef(0);
+  const modeRef = useRef<Mode>("home");
+  const dirtyRef = useRef(false);
+  const leavingRef = useRef(false);
+  const sessionRef = useRef(0);
+
+  const dirty =
+    mode === "slides" ? canvases.length > 0 || queue.length > 0 || busy : featureDirty;
 
   useEffect(() => {
-    if (!canvases.length) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [canvases.length]);
+  }, [dirty]);
+
+  // Cada pantalla ocupa una entrada del historial: el gesto de regresar vuelve
+  // a Inicio en lugar de cerrar la app, y avisa si hay trabajo sin guardar.
+  useEffect(() => {
+    history.replaceState({ ...(history.state ?? {}), [SCREEN_KEY]: "home" }, "");
+
+    const onPopState = () => {
+      if (leavingRef.current) {
+        leavingRef.current = false;
+        return;
+      }
+      const current = modeRef.current;
+      if (current === "home") return;
+      if (!dirtyRef.current) {
+        setMode("home");
+        return;
+      }
+      history.pushState({ ...(history.state ?? {}), [SCREEN_KEY]: current }, "");
+      setPendingLeave(true);
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   // Al agregar una foto, la vista salta al lienzo nuevo.
   useEffect(() => {
@@ -44,10 +91,76 @@ export default function Editor() {
     previousCount.current = canvases.length;
   }, [canvases.length]);
 
-  if (mode === "home") return <ModePicker onPick={setMode} />;
-  if (mode === "stretch") return <Stretch onHome={() => setMode("home")} />;
-  if (mode === "layout") return <Layout onHome={() => setMode("home")} />;
-  if (!format) return <FormatPicker onPick={chooseFormat} onBack={() => setMode("home")} />;
+  function openMode(next: Mode) {
+    if (next === "home") {
+      requestHome();
+      return;
+    }
+    sessionRef.current += 1;
+    history.pushState({ ...(history.state ?? {}), [SCREEN_KEY]: next }, "");
+    setPendingLeave(false);
+    setFeatureDirty(false);
+    setMode(next);
+  }
+
+  function exitToHome(discard: boolean) {
+    sessionRef.current += 1;
+    setPendingLeave(false);
+    setFeatureDirty(false);
+    if (discard) {
+      clearQueue();
+      if (mode === "slides") reset();
+    }
+    setMode("home");
+    if (history.state?.[SCREEN_KEY] === mode) {
+      leavingRef.current = true;
+      history.back();
+    }
+  }
+
+  function requestHome() {
+    if (mode === "home") return;
+    if (dirtyRef.current) {
+      setPendingLeave(true);
+      return;
+    }
+    exitToHome(false);
+  }
+
+  const leaveDialog = pendingLeave ? (
+    <Dialog
+      title="Volver al inicio"
+      message="Se perderá lo que llevas hecho."
+      onDismiss={() => setPendingLeave(false)}
+      actions={[
+        { label: "Cancelar", onClick: () => setPendingLeave(false) },
+        { label: "Salir", danger: true, onClick: () => exitToHome(true) },
+      ]}
+    />
+  ) : null;
+
+  if (mode === "home") return <ModePicker onPick={openMode} />;
+  if (mode === "stretch")
+    return (
+      <>
+        <Stretch onHome={requestHome} onDirtyChange={setFeatureDirty} />
+        {leaveDialog}
+      </>
+    );
+  if (mode === "layout")
+    return (
+      <>
+        <Layout onHome={requestHome} onDirtyChange={setFeatureDirty} />
+        {leaveDialog}
+      </>
+    );
+  if (!format)
+    return (
+      <>
+        <FormatPicker onPick={chooseFormat} onBack={requestHome} />
+        {leaveDialog}
+      </>
+    );
 
   const capacity = MAX_CANVASES - canvases.length;
   const ratio = ratioOf(format);
@@ -84,10 +197,15 @@ export default function Editor() {
     }
     if (!take.length) return;
 
+    const session = sessionRef.current;
     setBusy(true);
     try {
       const made: Photo[] = [];
       for (const file of take) made.push(await makePhoto(file));
+      if (session !== sessionRef.current) {
+        made.forEach(revoke);
+        return;
+      }
       setQueue((q) => [...q, ...made]);
     } catch {
       setNotice({
@@ -99,80 +217,79 @@ export default function Editor() {
     }
   }
 
+  function clearQueue() {
+    queue.forEach(revoke);
+    setQueue([]);
+  }
+
   function newProject() {
     if (canvases.length) {
       setConfirmReset(true);
       return;
     }
-    setQueue([]);
+    sessionRef.current += 1;
+    clearQueue();
     reset();
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
-      <header className="sticky top-0 z-20 border-b border-black/5 bg-zinc-100/90 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-md items-center justify-between px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setMode("home")}
-            aria-label="Volver al inicio"
-            className="flex items-center gap-1 text-lg font-semibold tracking-tight"
-          >
-            <span className="text-xl font-normal text-zinc-500">‹</span> edtr
-          </button>
-          <span className="rounded-full bg-zinc-900 px-2.5 py-0.5 text-xs font-medium text-white">
-            {format}
-          </span>
-          <button type="button" onClick={newProject} className="text-sm text-zinc-600">
-            Nuevo
-          </button>
-        </div>
-      </header>
-
-      <main className="flex-1 pb-32 pt-5">
-        {canvases.length ? (
-          <>
-            <div
-              ref={scroller}
-              onScroll={onScroll}
-              className="mx-auto flex w-full max-w-md snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    <>
+      <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
+        <ScreenHeader
+          title="Slides"
+          badge={format}
+          onBack={requestHome}
+          action={
+            <button
+              type="button"
+              onClick={newProject}
+              className="-mr-2 flex h-10 items-center rounded-full px-2 text-sm text-zinc-600"
             >
-              {canvases.map((canvas, index) => (
-                <div key={canvas.id} data-slide={index} className="w-full shrink-0 snap-center px-4">
-                  <CanvasCard canvas={canvas} index={index} active={index === current} />
-                </div>
-              ))}
-            </div>
-            <div className="mx-auto mt-4 flex w-full max-w-md items-center justify-center gap-6">
-              <button
-                type="button"
-                onClick={() => goTo(current - 1)}
-                disabled={current <= 0}
-                aria-label="Lienzo anterior"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg text-zinc-700 shadow-sm ring-1 ring-black/10 disabled:opacity-30"
+              Nuevo
+            </button>
+          }
+        />
+
+        <main className="flex-1 pb-32 pt-5">
+          {canvases.length > 0 && (
+            <>
+              <div
+                ref={scroller}
+                onScroll={onScroll}
+                className="mx-auto flex w-full max-w-md snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
-                ‹
-              </button>
-              <span className="text-xs tabular-nums text-zinc-500">
-                {current + 1} / {canvases.length}
-              </span>
-              <button
-                type="button"
-                onClick={() => goTo(current + 1)}
-                disabled={current >= canvases.length - 1}
-                aria-label="Lienzo siguiente"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg text-zinc-700 shadow-sm ring-1 ring-black/10 disabled:opacity-30"
-              >
-                ›
-              </button>
-            </div>
-          </>
-        ) : (
-          <p className="mx-auto mt-24 max-w-md px-4 text-center text-sm text-zinc-600">
-            Agrega la primera foto para crear el lienzo 1.
-          </p>
-        )}
-      </main>
+                {canvases.map((canvas, index) => (
+                  <div key={canvas.id} data-slide={index} className="w-full shrink-0 snap-center px-4">
+                    <CanvasCard canvas={canvas} index={index} active={index === current} />
+                  </div>
+                ))}
+              </div>
+              <div className="mx-auto mt-4 flex w-full max-w-md items-center justify-center gap-6">
+                <button
+                  type="button"
+                  onClick={() => goTo(current - 1)}
+                  disabled={current <= 0}
+                  aria-label="Lienzo anterior"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg text-zinc-700 shadow-sm ring-1 ring-black/10 disabled:opacity-30"
+                >
+                  ‹
+                </button>
+                <span className="text-xs tabular-nums text-zinc-500">
+                  {current + 1} / {canvases.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => goTo(current + 1)}
+                  disabled={current >= canvases.length - 1}
+                  aria-label="Lienzo siguiente"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg text-zinc-700 shadow-sm ring-1 ring-black/10 disabled:opacity-30"
+                >
+                  ›
+                </button>
+              </div>
+            </>
+          )}
+        </main>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-black/5 bg-white/90 backdrop-blur">
         <div className="mx-auto w-full max-w-md px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
@@ -225,8 +342,9 @@ export default function Editor() {
               label: "Descartar",
               danger: true,
               onClick: () => {
+                sessionRef.current += 1;
                 setConfirmReset(false);
-                setQueue([]);
+                clearQueue();
                 reset();
               },
             },
@@ -242,7 +360,9 @@ export default function Editor() {
           actions={[{ label: "Entendido", primary: true, onClick: () => setNotice(null) }]}
         />
       )}
-    </div>
+      </div>
+      {leaveDialog}
+    </>
   );
 }
 
@@ -254,47 +374,35 @@ function FormatPicker({
   onBack: () => void;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col justify-center bg-zinc-100 px-5 py-10 text-zinc-900">
-      <div className="mx-auto w-full max-w-md">
-        <button
-          type="button"
-          onClick={onBack}
-          className="mb-6 flex items-center gap-1 text-sm text-zinc-600"
-        >
-          <span className="text-lg">‹</span> Inicio
-        </button>
-        <h1 className="text-2xl font-semibold tracking-tight">Elige el formato</h1>
-        <p className="mt-2 text-sm text-zinc-600">
-          Se aplica a todos los lienzos y no se puede cambiar después.
-        </p>
+    <div className="flex min-h-dvh flex-col bg-zinc-100 text-zinc-900">
+      <ScreenHeader title="Slides" onBack={onBack} />
+      <main className="mx-auto w-full max-w-md flex-1 px-5 pb-10 pt-8">
+        <ScreenTitle>Elige el formato</ScreenTitle>
 
         <div className="mt-6 space-y-3">
           {(Object.keys(FORMATS) as Format[]).map((key) => {
-            const { w, h, label, hint } = FORMATS[key];
+            const { w, h, label } = FORMATS[key];
             return (
-              <button
+              <OptionCard
                 key={key}
-                type="button"
+                title={label}
                 onClick={() => onPick(key)}
-                className="flex w-full items-center gap-4 rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-black/5 active:scale-[0.99]"
-              >
-                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-zinc-100">
-                  <span className="rounded-sm bg-zinc-400" style={{ width: 40 * (w / h), height: 40 }} />
-                </span>
-                <span>
-                  <span className="block text-base font-semibold">{label}</span>
-                  <span className="block text-sm text-zinc-500">{hint}</span>
-                </span>
-              </button>
+                visual={
+                  <span
+                    className="rounded-sm bg-zinc-400"
+                    style={{ width: 40 * (w / h), height: 40 }}
+                  />
+                }
+              />
             );
           })}
         </div>
-
-        <p className="mt-8 text-xs leading-relaxed text-zinc-500">
-          Las fotos se procesan en tu dispositivo y nunca se envían a un servidor. Si cierras la app
-          antes de guardar, el proyecto se pierde.
-        </p>
-      </div>
+      </main>
     </div>
   );
+}
+
+function revoke(photo: Photo) {
+  URL.revokeObjectURL(photo.url);
+  if (photo.thumbUrl !== photo.url) URL.revokeObjectURL(photo.thumbUrl);
 }
